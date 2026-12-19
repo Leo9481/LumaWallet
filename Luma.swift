@@ -223,8 +223,7 @@ struct Portfolio: View {
             .background(LinearGradient(colors: [Color.indigo.opacity(0.2), .black], startPoint: .topLeading, endPoint: .center))
             .navigationTitle("Luma").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { DemoLabel() }
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .topBarTrailing) {
                     Button("Settings", systemImage: "gearshape") { settings = true }
                 }
             }

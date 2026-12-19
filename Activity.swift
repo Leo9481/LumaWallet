@@ -93,7 +93,9 @@ struct Activity: View {
             .navigationTitle(completed ? "History" : page.rawValue)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() } }
-                ToolbarItem(placement: .topBarTrailing) { DemoLabel() }
+                if page == .history || completed {
+                    ToolbarItem(placement: .topBarTrailing) { DemoLabel() }
+                }
             }
         }
     }
