@@ -234,38 +234,50 @@ struct SettingsView: View {
                 Button("OK", role: .cancel) {}
             } message: { Text("Check Face ID enrollment and app permissions, then try again.") }
             .sheet(isPresented: $editing, onDismiss: lock) {
-                NavigationStack {
-                    Form {
-                        Section("Holdings · clear a field to remove") {
-                            ForEach(coins) { coin in
-                                HStack {
-                                    Text(coin.id).bold()
-                                    TextField("0", text: $draft[coin.id, default: ""])
-                                        .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
-                                        .accessibilityLabel(coin.name)
-                                    if quantity(draft[coin.id] ?? "") == nil {
-                                        Image(systemName: "exclamationmark.circle").foregroundStyle(.red)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    .navigationTitle("Advanced")
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { editing = false } }
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Save") {
-                                if let encoded = try? JSONEncoder().encode(draft) {
-                                    data = encoded
-                                    editing = false
-                                }
-                            }.disabled(draft.values.contains { quantity($0) == nil })
-                        }
-                    }
-                }.opacity(phase == .active ? 1 : 0)
+                editor
             }
         }
         .onChange(of: phase) { _, next in if next == .background { lock() } }
         .onDisappear { lock() }
+    }
+
+    private func holdingRow(_ coin: Coin) -> some View {
+        let amount = Binding<String>(
+            get: { draft[coin.id] ?? "" },
+            set: { draft[coin.id] = $0 }
+        )
+        return HStack {
+            Text(coin.id).bold()
+            TextField("0", text: amount)
+                .keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                .accessibilityLabel(coin.name)
+            if quantity(draft[coin.id] ?? "") == nil {
+                Image(systemName: "exclamationmark.circle").foregroundStyle(.red)
+            }
+        }
+    }
+
+    private var editor: some View {
+        NavigationStack {
+            Form {
+                Section("Holdings · clear a field to remove") {
+                    ForEach(coins) { coin in
+                        holdingRow(coin)
+                    }
+                }
+            }
+            .navigationTitle("Advanced")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { editing = false } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        if let encoded = try? JSONEncoder().encode(draft) {
+                            data = encoded
+                            editing = false
+                        }
+                    }.disabled(draft.values.contains { quantity($0) == nil })
+                }
+            }
+        }.opacity(phase == .active ? 1 : 0)
     }
 }
