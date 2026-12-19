@@ -54,7 +54,7 @@ struct Luma: App {
 struct DemoLabel: View {
     var body: some View {
         Text("Demo")
-            .font(.subheadline.semibold())
+            .font(.subheadline.weight(.semibold))
             .foregroundStyle(.mint)
             .accessibilityLabel("Demo mode")
     }
