@@ -52,14 +52,15 @@ struct Luma: App {
 }
 
 struct Portfolio: View {
-    @AppStorage("positions") var data = try! JSONEncoder().encode(["BTC":"0.124","ETH":"2.45","SOL":"18","USDC":"950"])
+    @StateObject private var wallet = Wallet()
+    @State private var page: ActionPage?
     @AppStorage("hidden") var hidden = false
     @State private var settings = false
     @State private var selected: Coin?
     @State private var range = 0
 
     var amounts: [String:String] {
-        (try? JSONDecoder().decode([String:String].self, from: data)) ?? [:]
+        wallet.ledger.balances
     }
     func units(_ coin: Coin) -> Double { quantity(amounts[coin.id] ?? "") ?? 0 }
     @StateObject private var market = Market()
@@ -155,6 +156,17 @@ struct Portfolio: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     summary(assets)
+                    HStack(spacing: 10) {
+                        ForEach(ActionPage.allCases) { action in
+                            Button { page = action } label: {
+                                VStack(spacing: 6) {
+                                    Image(systemName: action.icon).font(.title3.bold())
+                                    Text(action.rawValue).font(.caption.bold())
+                                }.frame(maxWidth: .infinity).padding(.vertical, 12)
+                                 .background(Color.mint.opacity(0.12), in: RoundedRectangle(cornerRadius: 16))
+                            }
+                        }
+                    }
                     Text("Assets").font(.title2.bold())
                     if assets.isEmpty {
                         ContentUnavailableView("No assets", systemImage: "wallet.bifold")
@@ -202,16 +214,17 @@ struct Portfolio: View {
             .background(LinearGradient(colors: [Color.indigo.opacity(0.2), .black], startPoint: .topLeading, endPoint: .center))
             .navigationTitle("Luma").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Text("Demo").font(.caption.bold()).foregroundStyle(.secondary) }
+
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Settings", systemImage: "gearshape") { settings = true }
                 }
             }
-            .sheet(isPresented: $settings) { SettingsView(data: $data, hidden: $hidden) }
+            .sheet(isPresented: $settings) { SettingsView(data: wallet.settingsData, hidden: $hidden) }
+            .sheet(item: $page) { Activity(page: $0, wallet: wallet, market: market) }
             .sheet(item: $selected) { coin in
                 VStack(spacing: 18) {
                     coin.badge
-                    Text(coin.name + " · Demo").font(.headline)
+                    Text(coin.name).font(.headline)
                     summary([coin])
                     if let unit = price(coin) {
                         Text("Unit price  " + unit.formatted(.currency(code: currency.uppercased()).precision(.fractionLength(2...6))))
