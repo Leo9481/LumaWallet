@@ -5,7 +5,7 @@ app=Payload/Luma.app
 mkdir -p "$app"
 cp Info.plist Icon*.png "$app/"
 plutil -lint "$app/Info.plist"
-xcrun --sdk iphoneos swiftc -parse-as-library -O -target arm64-apple-ios17.0 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" Luma.swift -o "$app/Luma"
+xcrun --sdk iphoneos swiftc -parse-as-library -O -target arm64-apple-ios17.0 -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" Luma.swift Market.swift -o "$app/Luma"
 file "$app/Luma" | grep arm64
 zip -qr Luma.ipa Payload
 unzip -t Luma.ipa

@@ -7,16 +7,12 @@ struct Coin: Identifiable {
     let id: String
     let mark: String
     let tint: Color
-    let price: Double
-    let change: Double
 
-    init(_ name: String, _ symbol: String, _ mark: String, _ color: Color, _ price: Double, _ change: Double) {
+    init(_ name: String, _ symbol: String, _ mark: String, _ color: Color) {
         self.name = name
         id = symbol
         self.mark = mark
         tint = color
-        self.price = price
-        self.change = change
     }
 
     var badge: some View {
@@ -26,23 +22,19 @@ struct Coin: Identifiable {
 }
 
 let coins = [
-    Coin("Bitcoin","BTC","₿",.orange,94251.30,2.38),
-    Coin("Ethereum","ETH","♦",.indigo,3271.51,3.54),
-    Coin("Solana","SOL","≋",.purple,172.91,-1.47),
-    Coin("USD Coin","USDC","$",.blue,1,0),
-    Coin("Tether","USDT","₮",.teal,1,0),
-    Coin("XRP","XRP","X",.gray,2.31,1.08),
-    Coin("Dogecoin","DOGE","Ð",.yellow,0.2714,-2.61),
-    Coin("Cardano","ADA","₳",.blue,0.913,3.11),
-    Coin("BNB","BNB","◇",.orange,658.43,1.7),
-    Coin("Avalanche","AVAX","▲",.red,35.18,-0.83),
-    Coin("Chainlink","LINK","⬡",.blue,21.32,4.7),
-    Coin("Litecoin","LTC","Ł",.gray,102.94,1.28)
+    Coin("Bitcoin","BTC","₿",.orange),
+    Coin("Ethereum","ETH","♦",.indigo),
+    Coin("Solana","SOL","≋",.purple),
+    Coin("USD Coin","USDC","$",.blue),
+    Coin("Tether","USDT","₮",.teal),
+    Coin("XRP","XRP","X",.gray),
+    Coin("Dogecoin","DOGE","Ð",.yellow),
+    Coin("Cardano","ADA","₳",.blue),
+    Coin("BNB","BNB","◇",.orange),
+    Coin("Avalanche","AVAX","▲",.red),
+    Coin("Chainlink","LINK","⬡",.blue),
+    Coin("Litecoin","LTC","Ł",.gray)
 ]
-
-func money(_ number: Double) -> String {
-    number.formatted(.currency(code: "USD").locale(Locale(identifier: "en_US")))
-}
 
 func quantity(_ input: String) -> Double? {
     if input.isEmpty { return 0 }
@@ -70,26 +62,47 @@ struct Portfolio: View {
         (try? JSONDecoder().decode([String:String].self, from: data)) ?? [:]
     }
     func units(_ coin: Coin) -> Double { quantity(amounts[coin.id] ?? "") ?? 0 }
-    func value(_ coin: Coin) -> Double { units(coin) * coin.price }
+    @StateObject private var market = Market()
+    @AppStorage("currency") var currency = "usd"
+    @Environment(\.scenePhase) private var phase
+    @State private var retry = 0
+
+    func money(_ number: Double) -> String {
+        number.formatted(.currency(code: currency.uppercased()).locale(Locale(identifier: "en_US")))
+    }
+    func price(_ coin: Coin) -> Double? { market.quote(coin.id, currency) }
+    func value(_ coin: Coin) -> Double { units(coin) * (price(coin) ?? 0) }
+    var symbols: [String] { assets.map(\.id).sorted() }
+    var chartKey: String {
+        [currency, String(range), String(retry), symbols.joined(), String(phase == .active)].joined(separator: "-")
+    }
+    var status: String {
+        guard let time = symbols.compactMap({market.quote($0,"last_updated_at")}).min() else {
+            return symbols.isEmpty ? "No holdings" : "Quotes unavailable · Pull to refresh"
+        }
+        let date = Date(timeIntervalSince1970: time)
+        let cached = market.offline || Date().timeIntervalSince(date) > 300
+        return (cached ? "Cached · " : "Updated · ") + date.formatted(date: .abbreviated, time: .shortened)
+    }
     var assets: [Coin] { coins.filter { units($0) > 0 }.sorted { value($0) > value($1) } }
 
     func history(_ list: [Coin]) -> [Double] {
-        let scale = [1.0,2.7,5.1,10.0][range]
-        return (0...96).map { index in
-            let t = Double(index)/96
-            return list.reduce(0.0) { result, coin in
-                let phase = Double(coin.id.utf8.first ?? 0)
-                let noise = sin(17*t+phase) + 0.6*sin(49*t) + 0.35*cos(139*t+phase)
-                let start = 1/(1+scale*coin.change/100)
-                let wiggle = abs(coin.change)*0.004*scale*noise*sin(.pi*t)
-                return result + value(coin)*(start+(1-start)*t+wiggle)
-            }
+        let days = periods[range]
+        guard let end = list.compactMap({ market.quote($0.id,"last_updated_at") }).min() else { return [] }
+        var result = [Double](repeating: 0, count: days == 365 ? 365 : 144)
+        for coin in list {
+            let key = "\(coin.id)-\(currency)-\(days)"
+            guard let samples = market.curves[key]?.samples(end: end, days: days) else { return [] }
+            let amount = units(coin)
+            for i in result.indices { result[i] += samples[i]*amount }
         }
+        result.append(list.reduce(0) { $0 + value($1) })
+        return result
     }
 
     func summary(_ list: [Coin]) -> some View {
         let series = history(list)
-        let total = series.last ?? 0
+        let total = list.reduce(0.0) { $0 + value($1) }
         let first = series.first ?? 0
         let delta = total-first
         let color: Color = delta >= 0 ? .mint : .pink
@@ -103,23 +116,31 @@ struct Portfolio: View {
                     Image(systemName: hidden ? "eye.slash" : "eye")
                 }.accessibilityLabel(hidden ? "Show balances" : "Hide balances")
             }
-            Text(hidden ? "••••••" : money(total))
+            Text(hidden ? "••••••" : (list.contains { price($0) == nil } ? "—" : money(total)))
                 .font(.system(size: 43, weight: .semibold, design: .rounded))
                 .minimumScaleFactor(0.45).lineLimit(1)
-            HStack {
-                Image(systemName: delta >= 0 ? "arrow.up.right" : "arrow.down.right")
-                if !hidden { Text(money(abs(delta))) }
-                Text((first > 0 ? delta/first : 0).formatted(.percent.precision(.fractionLength(2))))
-            }.font(.subheadline.bold()).foregroundStyle(color)
-            Chart(series.indices, id: \.self) { i in
-                AreaMark(x: .value("Time", i), yStart: .value("Base", floorValue), yEnd: .value("Balance", series[i]))
-                    .foregroundStyle(LinearGradient(colors: [color.opacity(0.32),.clear], startPoint: .top, endPoint: .bottom))
-                LineMark(x: .value("Time", i), y: .value("Balance", series[i]))
-                    .foregroundStyle(color).lineStyle(StrokeStyle(lineWidth: 2.4, lineJoin: .round))
+            Text(status).font(.caption).foregroundStyle(.secondary)
+            if series.isEmpty {
+                Group {
+                    if market.loading { ProgressView() }
+                    else { Text(list.isEmpty ? "No positions" : "Chart unavailable").foregroundStyle(.secondary) }
+                }.frame(maxWidth: .infinity, minHeight: 180)
+            } else {
+                HStack {
+                    Image(systemName: delta >= 0 ? "arrow.up.right" : "arrow.down.right")
+                    if !hidden { Text(money(abs(delta))) }
+                    Text((first > 0 ? delta/first : 0).formatted(.percent.precision(.fractionLength(2))))
+                }.font(.subheadline.bold()).foregroundStyle(color)
+                Chart(series.indices, id: \.self) { i in
+                    AreaMark(x: .value("Time", i), yStart: .value("Base", floorValue), yEnd: .value("Balance", series[i]))
+                        .foregroundStyle(LinearGradient(colors: [color.opacity(0.32),.clear], startPoint: .top, endPoint: .bottom))
+                    LineMark(x: .value("Time", i), y: .value("Balance", series[i]))
+                        .foregroundStyle(color).lineStyle(StrokeStyle(lineWidth: 2.4, lineJoin: .round))
+                }
+                .chartYScale(domain: floorValue...(high+0.01))
+                .chartXAxis(.hidden).chartYAxis(.hidden).frame(height: 154)
+                .accessibilityHidden(hidden)
             }
-            .chartYScale(domain: floorValue...(high+0.01))
-            .chartXAxis(.hidden).chartYAxis(.hidden).frame(height: 154)
-            .accessibilityHidden(hidden)
             Picker("Period", selection: $range) {
                 Text("1D").tag(0)
                 Text("1W").tag(1)
@@ -144,12 +165,14 @@ struct Portfolio: View {
                                 coin.badge
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(coin.name).bold()
-                                    Text(coin.change/100, format: .percent.precision(.fractionLength(2)))
-                                        .foregroundStyle(coin.change < 0 ? Color.pink : Color.mint).font(.caption)
+                                    if let change = market.quote(coin.id, currency + "_24h_change") {
+                                        Text(change/100, format: .percent.precision(.fractionLength(2)))
+                                        .foregroundStyle(change < 0 ? Color.pink : Color.mint).font(.caption)
+                                    }
                                 }
                                 Spacer()
                                 VStack(alignment: .trailing, spacing: 4) {
-                                    Text(hidden ? "••••" : money(value(coin))).bold()
+                                    Text(hidden ? "••••" : (price(coin) == nil ? "—" : money(value(coin)))).bold()
                                     Text(hidden ? coin.id : "\(amounts[coin.id] ?? "") \(coin.id)")
                                         .foregroundStyle(.secondary).font(.subheadline)
                                 }
@@ -157,6 +180,24 @@ struct Portfolio: View {
                         }.buttonStyle(.plain)
                     }
                 }.padding(20)
+            }
+            .refreshable {
+                await market.refresh(force: true)
+                retry += 1
+            }
+            .task(id: phase) {
+                guard phase == .active else { return }
+                while !Task.isCancelled {
+                    await market.refresh(force: true)
+                    do { try await Task.sleep(for: .seconds(60)) } catch { return }
+                }
+            }
+            .task(id: chartKey) {
+                guard phase == .active else { return }
+                while !Task.isCancelled {
+                    await market.load(symbols, currency: currency, days: periods[range])
+                    do { try await Task.sleep(for: .seconds(300)) } catch { return }
+                }
             }
             .background(LinearGradient(colors: [Color.indigo.opacity(0.2), .black], startPoint: .topLeading, endPoint: .center))
             .navigationTitle("Luma").navigationBarTitleDisplayMode(.inline)
@@ -172,8 +213,10 @@ struct Portfolio: View {
                     coin.badge
                     Text(coin.name + " · Demo").font(.headline)
                     summary([coin])
-                    Text("Unit price  " + coin.price.formatted(.currency(code: "USD").precision(.fractionLength(2...4))))
-                    Text("Simulated market data").font(.caption).foregroundStyle(.secondary)
+                    if let unit = price(coin) {
+                        Text("Unit price  " + unit.formatted(.currency(code: currency.uppercased()).precision(.fractionLength(2...6))))
+                    }
+                    Text("Market data by CoinGecko").font(.caption).foregroundStyle(.secondary)
                 }.padding(24).presentationDetents([.fraction(0.8),.large]).presentationDragIndicator(.visible)
             }
         }
@@ -181,6 +224,7 @@ struct Portfolio: View {
 }
 
 struct SettingsView: View {
+    @AppStorage("currency") var currency = "usd"
     @Binding var data: Data
     @Binding var hidden: Bool
     @Environment(\.dismiss) private var dismiss
@@ -220,12 +264,17 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Toggle("Hide balances", isOn: $hidden)
-                LabeledContent("Currency", value: "USD")
+                Picker("Currency", selection: $currency) {
+                    Text("USD").tag("usd")
+                    Text("EUR").tag("eur")
+                    Text("GBP").tag("gbp")
+                }
                 Button { Task { await unlock() } } label: {
                     Label("Advanced", systemImage: "faceid")
                 }.disabled(context != nil)
                 Section("About Luma") {
-                    Text("Offline demo with simulated holdings, prices and charts. No funds or transfers.")
+                    Text("Simulated holdings. Charts use current quantities throughout. Asset changes cover 24 hours. No funds or transfers.").font(.footnote)
+                    Link("Market data by CoinGecko", destination: URL(string: "https://www.coingecko.com")!)
                 }
             }
             .navigationTitle("Settings")
