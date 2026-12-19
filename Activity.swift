@@ -59,6 +59,7 @@ struct Activity: View {
     @State private var input = ""
     @State private var recipient = ""
     @State private var review = false
+    @State private var pending: Entry?
     @State private var failed = false
     @State private var completed = false
 
@@ -144,21 +145,24 @@ struct Activity: View {
                 }
             }
             Section {
-                Button(buying ? "Review purchase" : "Review send") { review = true }
+                Button(buying ? "Review purchase" : "Review send") { pending = order; review = pending != nil }
                     .disabled(order == nil)
             } footer: {
                 Text("Simulation only. No payment or blockchain transfer will occur.")
             }
         }
         .onChange(of:asset) { _,_ in input = "" }
-        .alert("Confirm simulation",isPresented:$review,presenting:order) { entry in
+        .alert("Confirm simulation",isPresented:$review,presenting:pending) { entry in
             Button("Confirm") {
                 if wallet.submit(entry) { completed = true } else { failed = true }
             }
             Button("Cancel",role:.cancel) {}
         } message: { entry in
-            Text(buying ? "Spend " + amount.description + " USDC for " + entry.amount.description + " " + asset + "?" :
-                 "Send " + amount.description + " " + asset + " to " + name + "?")
+            if let cost = entry.cost {
+                Text("Spend \(cost.description) USDC for \(entry.amount.description) \(entry.asset)?")
+            } else {
+                Text("Send \(entry.amount.description) \(entry.asset) to \(name)?")
+            }
         }
         .alert("Could not update balance",isPresented:$failed) { Button("OK") {} }
     }
