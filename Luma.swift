@@ -51,6 +51,15 @@ struct Luma: App {
     }
 }
 
+struct DemoLabel: View {
+    var body: some View {
+        Text("Demo")
+            .font(.subheadline.semibold())
+            .foregroundStyle(.mint)
+            .accessibilityLabel("Demo mode")
+    }
+}
+
 struct Portfolio: View {
     @StateObject private var wallet = Wallet()
     @State private var page: ActionPage?
@@ -214,8 +223,8 @@ struct Portfolio: View {
             .background(LinearGradient(colors: [Color.indigo.opacity(0.2), .black], startPoint: .topLeading, endPoint: .center))
             .navigationTitle("Luma").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarTrailing) { DemoLabel() }
+                ToolbarItem(placement: .topBarLeading) {
                     Button("Settings", systemImage: "gearshape") { settings = true }
                 }
             }

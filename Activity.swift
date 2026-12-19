@@ -91,14 +91,15 @@ struct Activity: View {
                 if page == .history || completed { history } else { trade }
             }
             .navigationTitle(completed ? "History" : page.rawValue)
-            .toolbar { Button("Done") { dismiss() } }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { DemoLabel() }
+            }
         }
     }
 
     private var history: some View {
         List {
-            Text("Simulated activity · No funds transferred").font(.footnote.bold()).foregroundStyle(.secondary)
-                .listRowBackground(Color.clear)
             ForEach(wallet.ledger.entries) { item in
                 HStack(spacing: 12) {
                     Image(systemName: item.kind == "Sent" ? "arrow.up.right" : "arrow.down.left")
