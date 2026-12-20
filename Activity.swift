@@ -1,12 +1,15 @@
 import SwiftUI
+import LocalAuthentication
 
 @MainActor final class Wallet: ObservableObject {
     @Published private(set) var ledger: Ledger
     init() {
         let defaults = UserDefaults.standard
         if let bytes = defaults.data(forKey:"ledger"),
-           let saved = try? JSONDecoder().decode(Ledger.self, from:bytes) {
+           var saved = try? JSONDecoder().decode(Ledger.self, from:bytes) {
+            let changed = saved.migrateReceipts()
             ledger = saved
+            if changed { save(saved) }
         } else {
             ledger = Ledger(previous:defaults.data(forKey:"positions"))
             save(ledger)
@@ -100,28 +103,85 @@ struct Activity: View {
         }
     }
 
+    @Environment(\.scenePhase) private var phase
+    @State private var auth: LAContext?
+    @State private var detail: Entry?
+    @State private var authFailed = false
+
+    @MainActor private func unlock(_ item: Entry) async {
+        guard auth == nil, detail == nil, phase == .active else { return }
+        let context = LAContext()
+        context.localizedFallbackTitle = ""
+        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil),
+              context.biometryType == .faceID else { authFailed = true; return }
+        auth = context
+        defer {
+            context.invalidate()
+            if auth === context { auth = nil }
+        }
+        do {
+            let passed = try await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
+                localizedReason: "View this transaction’s details")
+            guard passed, auth === context, phase != .background else { return }
+            detail = item
+        } catch {
+            if auth === context, ![LAError.userCancel, .systemCancel, .appCancel].contains((error as? LAError)?.code ?? .authenticationFailed) {
+                authFailed = true
+            }
+        }
+    }
+
+    private func lockDetails() {
+        auth?.invalidate()
+        auth = nil
+        detail = nil
+    }
+
     private var history: some View {
-        List {
-            ForEach(wallet.ledger.entries) { item in
+        List(wallet.ledger.entries) { item in
+            Button {
+                Task { await unlock(item) }
+            } label: {
                 HStack(spacing: 12) {
                     Image(systemName: item.kind == "Sent" ? "arrow.up.right" : "arrow.down.left")
                         .frame(width: 36,height: 36).background(.thinMaterial,in: Circle())
                     VStack(alignment:.leading,spacing:4) {
                         Text(item.kind).bold()
-                        Text(item.date.formatted(date:.abbreviated,time:.shortened)).font(.caption2).foregroundStyle(.secondary)
-                        if let to = item.recipient { Text("To " + to).font(.caption).lineLimit(1) }
+                        Text(item.date.formatted(date:.abbreviated,time:.omitted)).font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    VStack(alignment:.trailing) {
-                        Text(hidden ? "••••" : (item.kind == "Sent" ? "−" : "+") + item.amount.description + " " + item.asset)
-                            .foregroundStyle(item.kind == "Sent" ? Color.primary : Color.mint)
-                        if let cost = item.cost {
-                            Text(hidden ? "••••" : "−" + cost.description + " USDC").font(.caption)
-                        }
-                    }.minimumScaleFactor(0.55).lineLimit(1)
-                }.padding(.vertical,4)
-            }
+                    Text(hidden ? "••••" : (item.kind == "Sent" ? "−" : "+") + item.amount.description + " " + item.asset)
+                        .foregroundStyle(item.kind == "Sent" ? Color.primary : Color.mint)
+                        .minimumScaleFactor(0.55).lineLimit(1)
+                    Image(systemName:"faceid").foregroundStyle(.secondary)
+                }.padding(.vertical,4).contentShape(Rectangle())
+            }.buttonStyle(.plain).disabled(auth != nil)
+             .accessibilityHint("Requires Face ID to open details")
         }
+        .sheet(item: $detail) { item in
+            NavigationStack {
+                Form {
+                    Section {
+                        LabeledContent("Type", value: item.kind)
+                        LabeledContent("Amount", value: item.amount.description + " " + item.asset)
+                        if let cost = item.cost { LabeledContent("Paid", value: cost.description + " USDC") }
+                        if let name = item.recipient { LabeledContent("Recipient", value: name) }
+                        LabeledContent("Date", value: item.date.formatted(date:.long,time:.standard))
+                    } footer: {
+                        Text("Simulated transaction. No funds transferred.")
+                    }
+                }
+                .navigationTitle("Transaction details").navigationBarTitleDisplayMode(.inline)
+                .toolbar { Button("Done") { detail = nil } }
+            }.opacity(phase == .active ? 1 : 0)
+        }
+        .alert("Face ID required", isPresented:$authFailed) {
+            Button("OK",role:.cancel) {}
+        } message: { Text("Check Face ID enrollment and app permissions, then try again.") }
+        .onChange(of: phase) { _, next in
+            if next == .background { lockDetails() }
+        }
+        .onDisappear { lockDetails() }
     }
 
     private var trade: some View {
