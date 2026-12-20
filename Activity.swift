@@ -96,9 +96,7 @@ struct Activity: View {
             .navigationTitle(completed ? "History" : page.rawValue)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
-                if page == .history || completed {
-                    ToolbarItem(placement: .topBarLeading) { DemoLabel() }
-                }
+                ToolbarItem(placement: .topBarLeading) { DemoLabel() }
             }
         }
     }
@@ -210,8 +208,6 @@ struct Activity: View {
             Section {
                 Button(buying ? "Review purchase" : "Review send") { pending = order; review = pending != nil }
                     .disabled(order == nil)
-            } footer: {
-                Text("Simulation only. No payment or blockchain transfer will occur.")
             }
         }
         .onChange(of:asset) { _,_ in input = "" }
