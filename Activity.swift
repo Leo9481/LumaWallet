@@ -165,12 +165,13 @@ struct Activity: View {
                         if let cost = item.cost { LabeledContent("Paid", value: cost.description + " USDC") }
                         if let name = item.recipient { LabeledContent("Recipient", value: name) }
                         LabeledContent("Date", value: item.date.formatted(date:.long,time:.standard))
-                    } footer: {
-                        Text("Simulated transaction. No funds transferred.")
                     }
                 }
                 .navigationTitle("Transaction details").navigationBarTitleDisplayMode(.inline)
-                .toolbar { Button("Done") { detail = nil } }
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) { DemoLabel() }
+                    ToolbarItem(placement: .topBarTrailing) { Button("Done") { detail = nil } }
+                }
             }.opacity(phase == .active ? 1 : 0)
         }
         .alert("Face ID required", isPresented:$authFailed) {
